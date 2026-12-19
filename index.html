@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HYPER PING-PONG: 30s RUSH</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Orbitron:wght@700;800;900&family=Noto+Sans+KR:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #040711;
+            color: #ffffff;
+            font-family: 'Noto Sans KR', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .font-orbitron {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .font-title {
+            font-family: 'Black Han Sans', sans-serif;
+        }
+        @keyframes pulseGlow {
+            0%, 100% {
+                box-shadow: 0 0 24px rgba(34, 211, 238, 0.7), 0 0 50px rgba(16, 185, 129, 0.45);
+                transform: scale(1);
+            }
+            50% {
+                box-shadow: 0 0 40px rgba(34, 211, 238, 1), 0 0 75px rgba(16, 185, 129, 0.8);
+                transform: scale(1.03);
+            }
+        }
+        .start-btn-glow {
+            animation: pulseGlow 1.5s infinite ease-in-out;
+        }
+        @keyframes hitShake {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(-3px, 2px); }
+            50% { transform: translate(3px, -2px); }
+            75% { transform: translate(-2px, -1px); }
+        }
+        .shake {
+            animation: hitShake 0.14s ease-out;
+        }
+        .paddle-btn {
+            transition: transform 0.04s ease, filter 0.04s ease;
+        }
+        .paddle-btn.active, .paddle-btn:active {
+            transform: scale(0.92) translateY(3px);
+            filter: brightness(1.4);
+        }
+    </style>
+</head>
+<body id="app-body">
+
+    <!-- 상단 HUD: 점수, 30초 카운트다운 타이머, 콤보, 음소거 및 재시작 -->
+    <header class="w-full max-w-4xl px-3 sm:px-5 py-2 bg-slate-950/95 border-b border-cyan-500/40 flex items-center justify-between z-20 shadow-xl">
+        <!-- SCORE & BPM -->
+        <div class="flex flex-col">
+            <div class="flex items-center gap-1.5">
+                <span class="text-[10px] sm:text-xs font-orbitron font-bold text-cyan-400 tracking-widest">SCORE</span>
+                <span id="rush-badge" class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 font-orbitron text-[9px] sm:text-[10px] font-black">138 BPM</span>
+            </div>
+            <div id="score-display" class="font-orbitron text-xl sm:text-3xl font-black text-white leading-tight">0</div>
+        </div>
+
+        <!-- 30.0s COUNTDOWN TIMER -->
+        <div class="flex flex-col items-center bg-slate-900 px-4 sm:px-6 py-1 rounded-xl border border-slate-700 shadow-inner">
+            <span class="text-[9px] sm:text-[10px] font-orbitron font-bold text-slate-400 tracking-wider">TIME LEFT</span>
+            <div id="timer-display" class="font-orbitron text-2xl sm:text-3xl font-black text-emerald-400 leading-none mt-0.5">30.0s</div>
+        </div>
+
+        <!-- COMBO & CONTROLS -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <div class="text-right">
+                <div class="text-[9px] sm:text-[10px] font-orbitron font-bold text-amber-400">COMBO</div>
+                <div id="hud-combo-display" class="font-orbitron text-lg sm:text-2xl font-black text-amber-300 leading-tight">0</div>
+            </div>
+            <button id="mute-btn" type="button" title="음소거 토글" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-base sm:text-lg cursor-pointer active:scale-95 transition">
+                🔊
+            </button>
+            <button id="restart-btn" type="button" title="다시 시작" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center font-orbitron text-sm sm:text-base font-black text-cyan-300 cursor-pointer active:scale-95 transition">
+                ↻
+            </button>
+        </div>
+    </header>
+
+    <!-- 중앙 4칸 원근감 탁구대 게임 캔버스 영역 -->
+    <main id="canvas-wrapper" class="relative flex-1 w-full max-w-4xl flex items-center justify-center overflow-hidden">
+        <canvas id="gameCanvas" class="w-full h-full block"></canvas>
+
+        <!-- 중앙 대형 콤보 & 판정 텍스트 오버레이 -->
+        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center z-10">
+            <div id="center-combo-box" class="opacity-0 transition-transform duration-75 flex flex-col items-center -mt-28">
+                <div id="center-combo-value" class="font-orbitron text-5xl sm:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white via-cyan-200 to-cyan-400 drop-shadow-[0_0_16px_rgba(34,211,238,0.85)]">0</div>
+                <div class="font-orbitron text-xs sm:text-sm font-black tracking-[0.25em] text-cyan-300">COMBO</div>
+            </div>
+            <div id="judgment-popup" class="font-orbitron text-2xl sm:text-4xl font-black mt-2 opacity-0 transition-all duration-75 drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)]">
+                PERFECT! +120
+            </div>
+        </div>
+
+        <!-- 시작 오버레이 -->
+        <div id="start-overlay" class="absolute inset-0 bg-slate-950/88 backdrop-blur-sm z-30 flex flex-col items-center justify-center p-4 text-center">
+            <div class="px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/70 text-rose-300 font-orbitron text-xs font-black tracking-widest mb-3">
+                30-SECOND HARDCORE TABLE TENNIS RHYTHM
+            </div>
+            <h1 class="font-title text-4xl sm:text-7xl text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-white to-amber-300 tracking-wide drop-shadow-[0_4px_24px_rgba(6,182,212,0.55)] mb-1">
+                HYPER PING-PONG
+            </h1>
+            <div class="font-orbitron text-xl sm:text-3xl font-black text-amber-400 tracking-[0.25em] mb-6">
+                30s RUSH
+            </div>
+
+            <!-- 4종 탁구공 가이드 카드 -->
+            <div class="grid grid-cols-4 gap-2 w-full max-w-md mb-7">
+                <div class="bg-slate-900/90 border border-cyan-400/60 rounded-xl p-2 flex flex-col items-center">
+                    <span class="w-7 h-7 rounded-full bg-cyan-400 text-slate-950 font-orbitron font-black text-sm flex items-center justify-center shadow-[0_0_10px_#22d3ee]">D</span>
+                    <span class="font-orbitron text-[10px] font-black text-cyan-300 mt-1">DRIVE</span>
+                </div>
+                <div class="bg-slate-900/90 border border-fuchsia-400/60 rounded-xl p-2 flex flex-col items-center">
+                    <span class="w-7 h-7 rounded-full bg-fuchsia-500 text-white font-orbitron font-black text-sm flex items-center justify-center shadow-[0_0_10px_#e879f9]">F</span>
+                    <span class="font-orbitron text-[10px] font-black text-fuchsia-300 mt-1">SMASH</span>
+                </div>
+                <div class="bg-slate-900/90 border border-yellow-400/60 rounded-xl p-2 flex flex-col items-center">
+                    <span class="w-7 h-7 rounded-full bg-yellow-400 text-slate-950 font-orbitron font-black text-sm flex items-center justify-center shadow-[0_0_10px_#facc15]">J</span>
+                    <span class="font-orbitron text-[10px] font-black text-yellow-300 mt-1">CUT</span>
+                </div>
+                <div class="bg-slate-900/90 border border-emerald-400/60 rounded-xl p-2 flex flex-col items-center">
+                    <span class="w-7 h-7 rounded-full bg-emerald-400 text-slate-950 font-orbitron font-black text-sm flex items-center justify-center shadow-[0_0_10px_#34d399]">K</span>
+                    <span class="font-orbitron text-[10px] font-black text-emerald-300 mt-1">FLICK</span>
+                </div>
+            </div>
+
+            <!-- 게임 시작 버튼 -->
+            <button id="start-btn" type="button" class="start-btn-glow px-10 sm:px-14 py-4 sm:py-5 rounded-3xl bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500 text-slate-950 font-title text-2xl sm:text-4xl tracking-wider border-2 border-white cursor-pointer active:scale-95 transition">
+                게임 시작 (START)
+            </button>
+
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-slate-300">
+                <span class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700">키보드 <span class="text-cyan-400 font-orbitron">D · F · J · K</span> 또는 하단 터치</span>
+                <span class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700">기본 <span class="text-amber-300 font-orbitron">100</span>점 + 콤보 보너스</span>
+                <span class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700">제한시간 <span class="text-rose-400 font-orbitron">30.0초</span></span>
+            </div>
+        </div>
+
+        <!-- 30초 종료 결과 모달 -->
+        <div id="result-overlay" class="hidden absolute inset-0 bg-slate-950/92 backdrop-blur-md z-30 flex flex-col items-center justify-center p-4 text-center">
+            <div class="px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 font-orbitron text-xs font-black tracking-widest mb-2">
+                30.0s RUSH COMPLETED
+            </div>
+            <h2 class="font-title text-4xl sm:text-6xl text-white mb-4">최종 경기 결과</h2>
+
+            <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-5 mb-6 shadow-2xl">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
+                    <div class="text-left">
+                        <div class="text-xs font-orbitron text-slate-400 font-bold">FINAL SCORE</div>
+                        <div id="res-score" class="font-orbitron text-3xl sm:text-4xl font-black text-cyan-400">0</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-xs font-orbitron text-slate-400 font-bold">MAX COMBO</div>
+                        <div id="res-max-combo" class="font-orbitron text-3xl sm:text-4xl font-black text-amber-400">0</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2.5 text-center">
+                    <div class="bg-slate-950 p-3 rounded-xl border border-cyan-500/40">
+                        <div class="text-[11px] font-orbitron text-cyan-400 font-bold">PERFECT</div>
+                        <div id="res-perfect" class="font-orbitron text-xl sm:text-2xl font-black text-white mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-950 p-3 rounded-xl border border-emerald-500/40">
+                        <div class="text-[11px] font-orbitron text-emerald-400 font-bold">GOOD</div>
+                        <div id="res-good" class="font-orbitron text-xl sm:text-2xl font-black text-white mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-950 p-3 rounded-xl border border-rose-500/40">
+                        <div class="text-[11px] font-orbitron text-rose-400 font-bold">MISS</div>
+                        <div id="res-miss" class="font-orbitron text-xl sm:text-2xl font-black text-white mt-1">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <button id="play-again-btn" type="button" class="start-btn-glow px-9 py-4 rounded-2xl bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500 text-slate-950 font-title text-2xl sm:text-3xl tracking-wider border-2 border-white cursor-pointer active:scale-95 transition">
+                다시 하기 (PLAY AGAIN)
+            </button>
+        </div>
+    </main>
+
+    <!-- 하단 4레인 인터랙티브 패들 버튼 (D, F, J, K) -->
+    <footer class="w-full max-w-4xl grid grid-cols-4 gap-2 sm:gap-3.5 p-2.5 sm:p-3.5 bg-slate-950 border-t border-slate-800 z-20">
+        <button data-lane="0" type="button" class="paddle-btn h-16 sm:h-20 rounded-2xl bg-gradient-to-b from-cyan-500/30 to-slate-900 border-2 border-cyan-400 flex flex-col items-center justify-center shadow-[0_0_14px_rgba(34,211,238,0.35)] cursor-pointer">
+            <span class="font-orbitron text-2xl sm:text-3xl font-black text-cyan-300 leading-none">D</span>
+            <span class="font-orbitron text-[10px] sm:text-xs font-extrabold text-cyan-200/90 mt-1">DRIVE</span>
+        </button>
+        <button data-lane="1" type="button" class="paddle-btn h-16 sm:h-20 rounded-2xl bg-gradient-to-b from-fuchsia-500/30 to-slate-900 border-2 border-fuchsia-400 flex flex-col items-center justify-center shadow-[0_0_14px_rgba(232,121,249,0.35)] cursor-pointer">
+            <span class="font-orbitron text-2xl sm:text-3xl font-black text-fuchsia-300 leading-none">F</span>
+            <span class="font-orbitron text-[10px] sm:text-xs font-extrabold text-fuchsia-200/90 mt-1">SMASH</span>
+        </button>
+        <button data-lane="2" type="button" class="paddle-btn h-16 sm:h-20 rounded-2xl bg-gradient-to-b from-yellow-400/30 to-slate-900 border-2 border-yellow-400 flex flex-col items-center justify-center shadow-[0_0_14px_rgba(250,204,21,0.35)] cursor-pointer">
+            <span class="font-orbitron text-2xl sm:text-3xl font-black text-yellow-300 leading-none">J</span>
+            <span class="font-orbitron text-[10px] sm:text-xs font-extrabold text-yellow-100/90 mt-1">CUT</span>
+        </button>
+        <button data-lane="3" type="button" class="paddle-btn h-16 sm:h-20 rounded-2xl bg-gradient-to-b from-emerald-500/30 to-slate-900 border-2 border-emerald-400 flex flex-col items-center justify-center shadow-[0_0_14px_rgba(52,211,153,0.35)] cursor-pointer">
+            <span class="font-orbitron text-2xl sm:text-3xl font-black text-emerald-300 leading-none">K</span>
+            <span class="font-orbitron text-[10px] sm:text-xs font-extrabold text-emerald-200/90 mt-1">FLICK</span>
+        </button>
+    </footer>
+
+    <script>
+        /**
+         * HYPER PING-PONG: 30s RUSH
+         * 4레인 원근감 탁구대 리듬 게임 (30초 스프린트, 138 BPM, D/F/J/K)
+         */
+
+        const NUM_LANES = 4;
+        const BPM = 138;
+        const MATCH_DURATION_SEC = 30.0;
+
+        // 판정 허용 오차(ms) - 빠른 낙하 속도에 맞춘 공정하고 반응성 높은 타이밍 윈도우
+        const PERFECT_WINDOW_MS = 62;
+        const GOOD_WINDOW_MS = 135;
+
+        // 4종 탁구공 및 레인 정의
+        const LANES = [
+            { index: 0, key: 'D', code: 'KeyD', type: 'DRIVE', fill: '#06b6d4', glow: '#22d3ee', stripe: '#cffafe', text: '#04131c' },
+            { index: 1, key: 'F', code: 'KeyF', type: 'SMASH', fill: '#d946ef', glow: '#f0abfc', stripe: '#fae8ff', text: '#ffffff' },
+            { index: 2, key: 'J', code: 'KeyJ', type: 'CUT',   fill: '#facc15', glow: '#fef08a', stripe: '#fef9c3', text: '#1c1602' },
+            { index: 3, key: 'K', code: 'KeyK', type: 'FLICK', fill: '#10b981', glow: '#6ee7b7', stripe: '#d1fae5', text: '#031c13' }
+        ];
+
+        // DOM 요소 참조
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const appBody = document.getElementById('app-body');
+        const scoreDisplay = document.getElementById('score-display');
+        const timerDisplay = document.getElementById('timer-display');
+        const hudComboDisplay = document.getElementById('hud-combo-display');
+        const rushBadge = document.getElementById('rush-badge');
+        const centerComboBox = document.getElementById('center-combo-box');
+        const centerComboValue = document.getElementById('center-combo-value');
+        const judgmentPopup = document.getElementById('judgment-popup');
+        const startOverlay = document.getElementById('start-overlay');
+        const resultOverlay = document.getElementById('result-overlay');
+        const muteBtn = document.getElementById('mute-btn');
+        const paddleBtns = document.querySelectorAll('.paddle-btn');
+
+        // 게임 상태 변수
+        let isPlaying = false;
+        let isMuted = false;
+        let startTimeMs = 0;
+        let score = 0;
+        let combo = 0;
+        let maxCombo = 0;
+        let perfectCount = 0;
+        let goodCount = 0;
+        let missCount = 0;
+
+        // 채보 및 시각 효과 상태
+        let notes = [];
+        let particles = [];
+        let hitRings = [];
+        let laneFlash = [0, 0, 0, 0];
+        let paddleBounce = [0, 0, 0, 0];
+        let lanePressed = [false, false, false, false];
+        let judgmentTimeout = null;
+        let lastAudioStep = -1;
+
+        // Web Audio API 신디사이저
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioCtx();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // 138 BPM 일렉트로닉 신스 비트 (16분음표 스텝)
+        function playBeatStep(step, isFinalRush) {
+            if (isMuted || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            const s = step % 16;
+
+            // 킥 드럼 (4/4 비트 + FINAL RUSH 추가 킥)
+            if (s % 4 === 0 || (isFinalRush && s === 14)) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+                gain.gain.setValueAtTime(0.24, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+            }
+
+            // 스네어 / 클랩 (4, 12번 스텝)
+            if (s === 4 || s === 12) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(250, now);
+                osc.frequency.exponentialRampToValueAtTime(95, now + 0.09);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.11);
+            }
+
+            // 하이햇 (오프비트 및 RUSH 구간 16비트)
+            if (s % 2 === 1 || isFinalRush) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(s % 4 === 2 ? 8200 : 5800, now);
+                gain.gain.setValueAtTime(0.024, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.035);
+            }
+
+            // 신스 베이스라인
+            const bassSeq = [110, 110, 130.81, 146.83, 164.81, 146.83, 130.81, 98.0];
+            if (s % 2 === 0) {
+                const freq = bassSeq[(s / 2) % bassSeq.length] * (isFinalRush ? 1.122 : 1.0);
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(freq, now);
+                gain.gain.setValueAtTime(0.045, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            }
+        }
+
+        // 탁구 라켓 타격음 (PERFECT / GOOD)
+        function playHitSound(judgment, currentCombo) {
+            if (isMuted || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            const comboPitch = Math.min(currentCombo * 4, 240);
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            if (judgment === 'PERFECT') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(840 + comboPitch, now);
+                osc.frequency.exponentialRampToValueAtTime(1620 + comboPitch, now + 0.055);
+                gain.gain.setValueAtTime(0.32, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+            } else {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(560 + comboPitch * 0.5, now);
+                osc.frequency.exponentialRampToValueAtTime(860, now + 0.05);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+            }
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.08);
+        }
+
+        // 미스 효과음
+        function playMissSound() {
+            if (isMuted || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(135, now);
+            osc.frequency.linearRampToValueAtTime(52, now + 0.15);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.17);
+        }
+
+        // 반응형 캔버스 리사이즈
+        function resizeCanvas() {
+            const wrapper = document.getElementById('canvas-wrapper');
+            if (!wrapper) return;
+            canvas.width = wrapper.clientWidth;
+            canvas.height = wrapper.clientHeight;
+            if (!isPlaying) {
+                drawCourt(canvas.width, canvas.height, getTopY(canvas.height), getHitLineY(canvas.height));
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function getTopY(H) {
+            return Math.max(20, H * 0.05);
+        }
+
+        function getHitLineY(H) {
+            return H - 46;
+        }
+
+        // 원근 좌표 계산: t=0 (탁구대 먼 끝) -> t=1 (하단 라켓 판정선)
+        function getLaneCenterX(laneIndex, t, W) {
+            const centerX = W / 2;
+            const topW = W * 0.44;
+            const botW = W * 0.94;
+            const currW = topW + (botW - topW) * t;
+            const laneW = currW / NUM_LANES;
+            return (centerX - currW / 2) + laneW * (laneIndex + 0.5);
+        }
+
+        function getLaneEdgeX(edgeIndex, t, W) {
+            const centerX = W / 2;
+            const topW = W * 0.44;
+            const botW = W * 0.94;
+            const currW = topW + (botW - topW) * t;
+            const laneW = currW / NUM_LANES;
+            return (centerX - currW / 2) + laneW * edgeIndex;
+        }
+
+        /**
+         * 30초 고난도 스프린트 채보 생성 (138 BPM)
+         * - 0~10초: 빠른 단타 스트림 & 계단 워밍업
+         * - 10~20초: 2키 동시타 코드, 왕복 계단(D-F-J-K / K-J-F-D), 트릴 연타
+         * - 20~30초 (FINAL RUSH): 16비트 고속 연타 + 동시타 콤비네이션 러시
+         */
+        function generate30SecondChart() {
+            const generated = [];
+            const sixteenthMs = (60 / BPM / 4) * 1000; // ~108.7ms
+            const startOffsetMs = 1100; // 시작 직후 첫 공이 도달하기까지의 준비 시간
+            const endCutoffMs = (MATCH_DURATION_SEC - 0.5) * 1000;
+
+            let step = 0;
+            let currentTime = startOffsetMs;
+            let cursorLane = 1;
+            let direction = 1;
+
+            while (currentTime <= endCutoffMs) {
+                const sec = currentTime / 1000;
+                const s16 = step % 16;
+                const isQuarter = (s16 % 4 === 0);
+                const isEighth = (s16 % 2 === 0);
+                const isFinalRush = (sec >= 20.0);
+
+                let lanesToSpawn = [];
+
+                if (sec < 10.0) {
+                    // 구간 1 (0~10초): 8분음표 위주 + 간헐적 16분음표 계단 & 동시타
+                    if (isEighth || (s16 % 4 === 3 && Math.random() < 0.45)) {
+                        if (Math.random() < 0.55) {
+                            // 계단 패턴
+                            cursorLane += direction;
+                            if (cursorLane >= NUM_LANES) {
+                                direction = -1;
+                                cursorLane = NUM_LANES - 2;
+                            } else if (cursorLane < 0) {
+                                direction = 1;
+                                cursorLane = 1;
+                            }
+                            lanesToSpawn.push(cursorLane);
+                        } else {
+                            // 점프 단타
+                            let next = Math.floor(Math.random() * NUM_LANES);
+                            if (next === cursorLane) next = (next + 1) % NUM_LANES;
+                            cursorLane = next;
+                            lanesToSpawn.push(cursorLane);
+                        }
+
+                        // 정박에서 25% 확률로 2키 동시타
+                        if (isQuarter && Math.random() < 0.25) {
+                            const pair = cursorLane < 2 ? (2 + Math.floor(Math.random() * 2)) : Math.floor(Math.random() * 2);
+                            lanesToSpawn.push(pair);
+                        }
+                    }
+                } else if (sec < 20.0) {
+                    // 구간 2 (10~20초): 트릴 연타, 왕복 계단, 2키 코드 강화
+                    const patternMode = Math.floor(step / 8) % 3;
+                    if (patternMode === 0) {
+                        // 빠른 계단 스트림
+                        if (isEighth || Math.random() < 0.55) {
+                            cursorLane += direction;
+                            if (cursorLane >= NUM_LANES) {
+                                direction = -1;
+                                cursorLane = NUM_LANES - 2;
+                            } else if (cursorLane < 0) {
+                                direction = 1;
+                                cursorLane = 1;
+                            }
+                            lanesToSpawn.push(cursorLane);
+                        }
+                    } else if (patternMode === 1) {
+                        // 트릴 연타 (예: F-J-F-J 또는 D-K-D-K)
+                        if (isEighth || s16 % 4 === 1) {
+                            const trillPair = (Math.floor(step / 8) % 2 === 0) ? [1, 2] : [0, 3];
+                            lanesToSpawn.push(trillPair[step % 2]);
+                        }
+                    } else {
+                        // 2키 동시타 코드 패턴
+                        if (isEighth) {
+                            const first = Math.floor(Math.random() * NUM_LANES);
+                            lanesToSpawn.push(first);
+                            if (isQuarter || Math.random() < 0.42) {
+                                const second = (first + 2) % NUM_LANES;
+                                lanesToSpawn.push(second);
+                            }
+                        }
+                    }
+                } else {
+                    // 구간 3 (20~30초 FINAL RUSH): 고밀도 16비트 스트림 & 동시타 러시
+                    if (isEighth || Math.random() < 0.72) {
+                        if (s16 % 8 < 4) {
+                            // 4연타 계단 질주
+                            cursorLane = (step % 2 === 0) ? (cursorLane + 1) % NUM_LANES : (cursorLane + 3) % NUM_LANES;
+                            lanesToSpawn.push(cursorLane);
+                        } else {
+                            const primary = Math.floor(Math.random() * NUM_LANES);
+                            lanesToSpawn.push(primary);
+                            if (isQuarter || (isEighth && Math.random() < 0.48)) {
+                                const secondary = primary < 2 ? (2 + (primary % 2)) : (primary - 2);
+                                if (!lanesToSpawn.includes(secondary)) {
+                                    lanesToSpawn.push(secondary);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 중복 제거 후 노트 등록
+                const uniqueLanes = [...new Set(lanesToSpawn)];
+                for (const laneIdx of uniqueLanes) {
+                    generated.push({
+                        lane: laneIdx,
+                        hitTime: currentTime,
+                        hit: false,
+                        missed: false
+                    });
+                }
+
+                step++;
+                currentTime += sixteenthMs;
+            }
+
+            return generated;
+        }
+
+        // 타격 파티클 및 충격파 링 생성
+        function spawnHitEffects(x, y, color, count) {
+            hitRings.push({
+                x: x,
+                y: y,
+                radius: 14,
+                maxRadius: 68,
+                alpha: 0.95,
+                color: color
+            });
+
+            for (let i = 0; i < count; i++) {
+                const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+                const speed = 3 + Math.random() * 6.5;
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 1.8,
+                    radius: 2.5 + Math.random() * 3.5,
+                    color: color,
+                    alpha: 1.0
+                });
+            }
+        }
+
+        // 중앙 판정 텍스트 팝업 표시
+        function showJudgment(text, colorClass) {
+            judgmentPopup.textContent = text;
+            judgmentPopup.className = `font-orbitron text-2xl sm:text-4xl font-black mt-2 opacity-100 scale-110 transition-all duration-75 drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] ${colorClass}`;
+            if (judgmentTimeout) clearTimeout(judgmentTimeout);
+            judgmentTimeout = setTimeout(() => {
+                judgmentPopup.classList.remove('scale-110');
+                judgmentPopup.classList.add('opacity-0');
+            }, 340);
+        }
+
+        // 상단 HUD 및 중앙 콤보 UI 업데이트
+        function updateHUD() {
+            scoreDisplay.textContent = score.toLocaleString();
+            hudComboDisplay.textContent = combo.toString();
+
+            if (combo >= 2) {
+                centerComboBox.classList.remove('opacity-0');
+                centerComboValue.textContent = combo.toString();
+                centerComboBox.style.transform = 'scale(1.12)';
+                setTimeout(() => {
+                    centerComboBox.style.transform = 'scale(1)';
+                }, 65);
+            } else {
+                centerComboBox.classList.add('opacity-0');
+            }
+        }
+
+        // 미스 처리 (콤보 초기화, 점수 0점, 게임 종료 없음)
+        function registerMiss() {
+            missCount++;
+            combo = 0;
+            playMissSound();
+            showJudgment('MISS', 'text-rose-500');
+            updateHUD();
+
+            appBody.classList.remove('shake');
+            void appBody.offsetWidth;
+            appBody.classList.add('shake');
+        }
+
+        // 레인 입력 처리 (D, F, J, K)
+        function handleLaneHit(laneIndex) {
+            laneFlash[laneIndex] = 1.0;
+            paddleBounce[laneIndex] = 1.0;
+
+            const btn = paddleBtns[laneIndex];
+            if (btn) {
+                btn.classList.add('active');
+                setTimeout(() => btn.classList.remove('active'), 90);
+            }
+
+            if (!isPlaying) return;
+
+            const currentMs = performance.now() - startTimeMs;
+
+            // 해당 레인의 가장 가까운 미판정 탁구공 탐색
+            let targetNote = null;
+            let minDiff = Infinity;
+
+            for (let i = 0; i < notes.length; i++) {
+                const n = notes[i];
+                if (n.lane === laneIndex && !n.hit && !n.missed) {
+                    const diff = Math.abs(currentMs - n.hitTime);
+                    if (diff < minDiff) {
+                        minDiff = diff;
+                        targetNote = n;
+                    }
+                }
+            }
+
+            const W = canvas.width;
+            const H = canvas.height;
+            const hitLineY = getHitLineY(H);
+            const hitX = getLaneCenterX(laneIndex, 1.0, W);
+
+            if (targetNote && minDiff <= GOOD_WINDOW_MS) {
+                targetNote.hit = true;
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+
+                if (minDiff <= PERFECT_WINDOW_MS) {
+                    // PERFECT: 기본 100점 + 콤보 * 20 보너스
+                    perfectCount++;
+                    const gained = 100 + combo * 20;
+                    score += gained;
+                    playHitSound('PERFECT', combo);
+                    showJudgment(`PERFECT! +${gained}`, 'text-amber-300');
+                    spawnHitEffects(hitX, hitLineY, '#fde047', 16);
+                } else {
+                    // GOOD: 기본 60점 + 콤보 * 10 보너스
+                    goodCount++;
+                    const gained = 60 + combo * 10;
+                    score += gained;
+                    playHitSound('GOOD', combo);
+                    showJudgment(`GOOD +${gained}`, 'text-cyan-300');
+                    spawnHitEffects(hitX, hitLineY, LANES[laneIndex].glow, 10);
+                }
+                updateHUD();
+            } else {
+                // 허공 입력(판정 범위 밖 터치) 시 미스 판정
+                registerMiss();
+            }
+        }
+
+        // 입체 원근감 블루 탁구대, 중앙 그물 네트, 4레인, 하단 라켓 존 그리기
+        function drawCourt(W, H, topY, hitLineY) {
+            // 1. 경기장 배경 그라데이션
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+            bgGrad.addColorStop(0, '#03060f');
+            bgGrad.addColorStop(0.3, '#0d1526');
+            bgGrad.addColorStop(1, '#1e1118');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, W, H);
+
+            const tlX = getLaneEdgeX(0, 0, W);
+            const trX = getLaneEdgeX(NUM_LANES, 0, W);
+            const blX = getLaneEdgeX(0, 1, W);
+            const brX = getLaneEdgeX(NUM_LANES, 1, W);
+
+            // 탁구대 하단 그림자
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+            ctx.beginPath();
+            ctx.moveTo(blX + 10, hitLineY + 12);
+            ctx.lineTo(brX - 10, hitLineY + 12);
+            ctx.lineTo(brX - 24, H);
+            ctx.lineTo(blX + 24, H);
+            ctx.closePath();
+            ctx.fill();
+
+            // 2. 국제 규격 블루 토너먼트 탁구대 상판
+            const tableGrad = ctx.createLinearGradient(0, topY, 0, hitLineY);
+            tableGrad.addColorStop(0, '#092e5e');
+            tableGrad.addColorStop(0.45, '#104c96');
+            tableGrad.addColorStop(1, '#1a6ed1');
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(14, 165, 233, 0.35)';
+            ctx.shadowBlur = 24;
+            ctx.fillStyle = tableGrad;
+            ctx.beginPath();
+            ctx.moveTo(tlX, topY);
+            ctx.lineTo(trX, topY);
+            ctx.lineTo(brX, hitLineY + 10);
+            ctx.lineTo(blX, hitLineY + 10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            // 탁구대 앞면 입체 두께
+            ctx.fillStyle = '#061d3d';
+            ctx.fillRect(blX + 2, hitLineY + 10, (brX - blX) - 4, 12);
+
+            // 3. 4개 레인 구분선 및 타격 빔 이펙트
+            for (let i = 0; i < NUM_LANES; i++) {
+                const topL = getLaneEdgeX(i, 0, W);
+                const topR = getLaneEdgeX(i + 1, 0, W);
+                const botL = getLaneEdgeX(i, 1, W);
+                const botR = getLaneEdgeX(i + 1, 1, W);
+
+                if (laneFlash[i] > 0.01) {
+                    const beamGrad = ctx.createLinearGradient(0, topY, 0, hitLineY);
+                    beamGrad.addColorStop(0, 'rgba(255,255,255,0)');
+                    beamGrad.addColorStop(1, LANES[i].glow);
+                    ctx.save();
+                    ctx.globalAlpha = laneFlash[i] * 0.42;
+                    ctx.fillStyle = beamGrad;
+                    ctx.beginPath();
+                    ctx.moveTo(topL, topY);
+                    ctx.lineTo(topR, topY);
+                    ctx.lineTo(botR, hitLineY);
+                    ctx.lineTo(botL, hitLineY);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                    laneFlash[i] *= 0.84;
+                }
+
+                // 세로 레인선 (중앙 2번 선은 복식 센터라인으로 굵게 표시)
+                ctx.strokeStyle = i === 2 ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 255, 255, 0.28)';
+                ctx.lineWidth = i === 2 ? 2.6 : 1.3;
+                ctx.beginPath();
+                ctx.moveTo(topL, topY);
+                ctx.lineTo(botL, hitLineY + 10);
+                ctx.stroke();
+            }
+
+            // 탁구대 흰색 외곽 엔드라인 및 사이드라인
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(tlX, topY);
+            ctx.lineTo(trX, topY);
+            ctx.lineTo(brX, hitLineY + 10);
+            ctx.lineTo(blX, hitLineY + 10);
+            ctx.closePath();
+            ctx.stroke();
+
+            // 4. 중앙 3D 메쉬 네트 & 양쪽 지주(포스트)
+            const netT = 0.44;
+            const netY = topY + (hitLineY - topY) * netT;
+            const netLeftX = getLaneEdgeX(0, netT, W) - 12;
+            const netRightX = getLaneEdgeX(NUM_LANES, netT, W) + 12;
+            const netHeight = 22;
+
+            // 네트 그림자
+            ctx.fillStyle = 'rgba(0, 8, 24, 0.42)';
+            ctx.fillRect(netLeftX + 12, netY, (netRightX - netLeftX) - 24, 9);
+
+            // 네트 어두운 배경판
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+            ctx.fillRect(netLeftX, netY - netHeight, netRightX - netLeftX, netHeight);
+
+            // 네트 격자 그물망
+            ctx.strokeStyle = 'rgba(241, 245, 249, 0.36)';
+            ctx.lineWidth = 1;
+            for (let nx = netLeftX; nx <= netRightX; nx += 7) {
+                ctx.beginPath();
+                ctx.moveTo(nx, netY - netHeight);
+                ctx.lineTo(nx, netY);
+                ctx.stroke();
+            }
+            for (let ny = netY - netHeight; ny <= netY; ny += 5) {
+                ctx.beginPath();
+                ctx.moveTo(netLeftX, ny);
+                ctx.lineTo(netRightX, ny);
+                ctx.stroke();
+            }
+
+            // 네트 상단 흰색 밴드 & 좌우 포스트
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(netLeftX, netY - netHeight);
+            ctx.lineTo(netRightX, netY - netHeight);
+            ctx.stroke();
+
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(netLeftX - 5, netY - netHeight - 3, 6, netHeight + 7);
+            ctx.fillRect(netRightX - 1, netY - netHeight - 3, 6, netHeight + 7);
+
+            // 5. 하단 판정선 & 4개 라켓 히트 존 (D, F, J, K)
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(blX, hitLineY);
+            ctx.lineTo(brX, hitLineY);
+            ctx.stroke();
+
+            const botLaneW = (brX - blX) / NUM_LANES;
+            const zoneR = Math.min(botLaneW * 0.31, 30);
+
+            for (let i = 0; i < NUM_LANES; i++) {
+                const cx = getLaneCenterX(i, 1.0, W);
+                const lift = paddleBounce[i] * -8;
+                const scale = 1 + paddleBounce[i] * 0.16;
+                paddleBounce[i] *= 0.78;
+
+                ctx.save();
+                ctx.translate(cx, hitLineY + lift);
+                ctx.scale(scale, scale);
+
+                ctx.fillStyle = lanePressed[i] ? LANES[i].fill : 'rgba(15, 23, 42, 0.88)';
+                ctx.strokeStyle = LANES[i].glow;
+                ctx.lineWidth = 3.5;
+                ctx.beginPath();
+                ctx.arc(0, 0, zoneR, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = lanePressed[i] ? LANES[i].text : LANES[i].glow;
+                ctx.font = `900 ${Math.floor(zoneR * 0.92)}px Orbitron, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(LANES[i].key, 0, 1);
+
+                ctx.restore();
+            }
+        }
+
+        // 메인 애니메이션 및 판정 루프
+        function gameLoop(now) {
+            if (!isPlaying) return;
+
+            const currentMs = now - startTimeMs;
+            const elapsedSec = currentMs / 1000;
+            const remainingSec = Math.max(0, MATCH_DURATION_SEC - elapsedSec);
+
+            // 30초 종료 체크
+            if (remainingSec <= 0) {
+                timerDisplay.textContent = '0.0s';
+                endGame();
+                return;
+            }
+
+            // 타이머 UI 갱신 (30.0s -> 0.0s)
+            timerDisplay.textContent = `${remainingSec.toFixed(1)}s`;
+            const isFinalRush = remainingSec <= 10.0;
+            if (isFinalRush) {
+                timerDisplay.className = 'font-orbitron text-2xl sm:text-3xl font-black text-rose-400 animate-pulse leading-none mt-0.5';
+                rushBadge.textContent = 'FINAL RUSH!';
+                rushBadge.className = 'px-1.5 py-0.5 rounded bg-rose-500/30 border border-rose-400 text-rose-300 font-orbitron text-[9px] sm:text-[10px] font-black animate-pulse';
+            } else {
+                timerDisplay.className = 'font-orbitron text-2xl sm:text-3xl font-black text-emerald-400 leading-none mt-0.5';
+                rushBadge.textContent = '138 BPM';
+                rushBadge.className = 'px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 font-orbitron text-[9px] sm:text-[10px] font-black';
+            }
+
+            // 138 BPM 실시간 오디오 비트 동기화
+            const sixteenthMs = (60 / BPM / 4) * 1000;
+            const audioStep = Math.floor(currentMs / sixteenthMs);
+            if (audioStep > lastAudioStep) {
+                lastAudioStep = audioStep;
+                playBeatStep(audioStep, isFinalRush);
+            }
+
+            const W = canvas.width;
+            const H = canvas.height;
+            const topY = getTopY(H);
+            const hitLineY = getHitLineY(H);
+
+            drawCourt(W, H, topY, hitLineY);
+
+            // 빠른 스크롤 속도 (FINAL RUSH 구간에서는 더욱 속도감 있게 하강)
+            const travelTimeMs = isFinalRush ? 960 : 1120;
+            const brX = getLaneEdgeX(NUM_LANES, 1, W);
+            const blX = getLaneEdgeX(0, 1, W);
+            const baseBallR = Math.min(((brX - blX) / NUM_LANES) * 0.31, 29);
+
+            // 내려오는 4종 탁구공 렌더링 및 미스 체크
+            for (let i = notes.length - 1; i >= 0; i--) {
+                const n = notes[i];
+                if (n.hit) {
+                    notes.splice(i, 1);
+                    continue;
+                }
+
+                const timeUntilHit = n.hitTime - currentMs;
+
+                // 판정선 통과 후 GOOD 허용 시간 초과 시 미스 처리
+                if (!n.missed && timeUntilHit < -GOOD_WINDOW_MS) {
+                    n.missed = true;
+                    notes.splice(i, 1);
+                    registerMiss();
+                    continue;
+                }
+
+                if (timeUntilHit <= travelTimeMs) {
+                    const linearProgress = 1 - (timeUntilHit / travelTimeMs);
+                    const t = Math.pow(Math.max(0, Math.min(1.08, linearProgress)), 1.2);
+                    const ballY = topY + (hitLineY - topY) * t;
+                    const ballX = getLaneCenterX(n.lane, t, W);
+                    const scale = 0.42 + 0.58 * Math.min(1, t);
+                    const r = baseBallR * scale;
+                    const laneInfo = LANES[n.lane];
+
+                    // 속도감 스핀 잔상 트레일
+                    const trailGrad = ctx.createLinearGradient(ballX, ballY - 56 * scale, ballX, ballY);
+                    trailGrad.addColorStop(0, 'rgba(255,255,255,0)');
+                    trailGrad.addColorStop(1, laneInfo.glow);
+                    ctx.save();
+                    ctx.globalAlpha = 0.36;
+                    ctx.fillStyle = trailGrad;
+                    ctx.beginPath();
+                    ctx.moveTo(ballX - r * 0.72, ballY);
+                    ctx.lineTo(ballX + r * 0.72, ballY);
+                    ctx.lineTo(ballX, ballY - 58 * scale);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+
+                    // 탁구공 본체 및 네온 글로우
+                    ctx.save();
+                    ctx.shadowColor = laneInfo.glow;
+                    ctx.shadowBlur = 15 * scale;
+                    ctx.fillStyle = laneInfo.fill;
+                    ctx.beginPath();
+                    ctx.arc(ballX, ballY, r, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // 탁구공 솔기(심) 띠 표현
+                    ctx.strokeStyle = laneInfo.stripe;
+                    ctx.lineWidth = Math.max(1.2, 2.0 * scale);
+                    ctx.beginPath();
+                    ctx.ellipse(ballX, ballY, r * 0.85, r * 0.36, -0.35, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // 외곽 화이트 림
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = Math.max(1.8, 2.8 * scale);
+                    ctx.beginPath();
+                    ctx.arc(ballX, ballY, r, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    // 눌러야 할 키(D, F, J, K) 및 구질(DRIVE, SMASH, CUT, FLICK) 표기
+                    ctx.fillStyle = laneInfo.text;
+                    ctx.font = `900 ${Math.max(11, Math.floor(r * 1.02))}px Orbitron, sans-serif`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(laneInfo.key, ballX, ballY - r * 0.14);
+
+                    ctx.font = `900 ${Math.max(7, Math.floor(r * 0.34))}px Orbitron, sans-serif`;
+                    ctx.fillText(laneInfo.type, ballX, ballY + r * 0.45);
+                }
+            }
+
+            // 충격파 링 업데이트
+            for (let i = hitRings.length - 1; i >= 0; i--) {
+                const ring = hitRings[i];
+                ring.radius += (ring.maxRadius - ring.radius) * 0.24;
+                ring.alpha -= 0.065;
+                if (ring.alpha <= 0) {
+                    hitRings.splice(i, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = ring.alpha;
+                ctx.strokeStyle = ring.color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 스매시 파티클 업데이트
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.26;
+                p.alpha -= 0.048;
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 게임 시작 초기화
+        function startGame() {
+            ensureAudio();
+            resizeCanvas();
+
+            isPlaying = true;
+            startTimeMs = performance.now();
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            perfectCount = 0;
+            goodCount = 0;
+            missCount = 0;
+
+            notes = generate30SecondChart();
+            particles = [];
+            hitRings = [];
+            laneFlash = [0, 0, 0, 0];
+            paddleBounce = [0, 0, 0, 0];
+            lanePressed = [false, false, false, false];
+            lastAudioStep = -1;
+
+            startOverlay.classList.add('hidden');
+            resultOverlay.classList.add('hidden');
+            updateHUD();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 30초 경기 종료 및 결과 모달 표시
+        function endGame() {
+            isPlaying = false;
+            document.getElementById('res-score').textContent = score.toLocaleString();
+            document.getElementById('res-max-combo').textContent = maxCombo.toString();
+            document.getElementById('res-perfect').textContent = perfectCount.toString();
+            document.getElementById('res-good').textContent = goodCount.toString();
+            document.getElementById('res-miss').textContent = missCount.toString();
+            resultOverlay.classList.remove('hidden');
+        }
+
+        // 키보드 이벤트 (D, F, J, K 및 Space/Enter 시작)
+        const KEY_MAP = {
+            'KeyD': 0,
+            'KeyF': 1,
+            'KeyJ': 2,
+            'KeyK': 3
+        };
+
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat) return;
+            if (!isPlaying && (e.code === 'Space' || e.code === 'Enter')) {
+                e.preventDefault();
+                startGame();
+                return;
+            }
+            if (KEY_MAP.hasOwnProperty(e.code)) {
+                e.preventDefault();
+                const lane = KEY_MAP[e.code];
+                lanePressed[lane] = true;
+                handleLaneHit(lane);
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (KEY_MAP.hasOwnProperty(e.code)) {
+                const lane = KEY_MAP[e.code];
+                lanePressed[lane] = false;
+            }
+        });
+
+        // 하단 4개 패들 버튼 포인터(터치/마우스) 입력
+        paddleBtns.forEach((btn) => {
+            const lane = parseInt(btn.getAttribute('data-lane'), 10);
+            btn.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                lanePressed[lane] = true;
+                handleLaneHit(lane);
+            });
+            btn.addEventListener('pointerup', () => {
+                lanePressed[lane] = false;
+            });
+            btn.addEventListener('pointercancel', () => {
+                lanePressed[lane] = false;
+            });
+        });
+
+        // 음소거 토글 버튼
+        muteBtn.addEventListener('click', () => {
+            isMuted = !isMuted;
+            muteBtn.textContent = isMuted ? '🔇' : '🔊';
+        });
+
+        // 시작, 다시 하기, 상단 재시작 버튼 이벤트
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('play-again-btn').addEventListener('click', startGame);
+        document.getElementById('restart-btn').addEventListener('click', startGame);
+    </script>
+</body>
+</html>
+```
